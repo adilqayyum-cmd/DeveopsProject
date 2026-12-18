@@ -1,0 +1,21 @@
+# Jenkins Configuration as Code: creates the local admin user and global env vars
+# so the controller starts ready to use (no setup wizard).
+jenkins:
+  systemMessage: "StockFlow CI/CD controller (local Docker setup)"
+  numExecutors: 2
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "${JENKINS_ADMIN_ID}"
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+  globalNodeProperties:
+    - envVars:
+        env:
+          - key: DOCKER_REGISTRY
+            value: "${DOCKER_REGISTRY}"
+          - key: SONAR_HOST_URL
+            value: "http://sonarqube:9000"
