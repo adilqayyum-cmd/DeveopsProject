@@ -1,0 +1,58 @@
+---
+- name: Install K3s single-node server
+  shell: |
+    curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="server --write-kubeconfig-mode 644 --tls-san {{ ansible_host }}" sh -
+  args:
+    creates: /usr/local/bin/k3s
+
+- name: Wait for K3s node to be Ready
+  command: k3s kubectl get nodes
+  register: k3s_nodes
+  until: k3s_nodes.rc == 0 and ' Ready ' in k3s_nodes.stdout
+  retries: 36
+  delay: 5
+  changed_when: false
+
+- name: Create .kube directory for ubuntu
+  file:
+    path: /home/ubuntu/.kube
+    state: directory
+    owner: ubuntu
+    group: ubuntu
+    mode: "0755"
+
+- name: Install kubeconfig for ubuntu
+  copy:
+    src: /etc/rancher/k3s/k3s.yaml
+    dest: /home/ubuntu/.kube/config
+    remote_src: true
+    owner: ubuntu
+    group: ubuntu
+    mode: "0600"
+
+- name: Export KUBECONFIG in ubuntu bashrc
+  lineinfile:
+    path: /home/ubuntu/.bashrc
+    line: "export KUBECONFIG=$HOME/.kube/config"
+    state: present
+
+- name: Install Helm
+  shell: |
+    set -e
+    curl -fsSL https://get.helm.sh/helm-v3.16.3-linux-amd64.tar.gz -o /tmp/helm.tgz
+    tar -xzf /tmp/helm.tgz -C /tmp
+    install -m 0755 /tmp/linux-amd64/helm /usr/local/bin/helm
+    rm -rf /tmp/helm.tgz /tmp/linux-amd64
+  args:
+    creates: /usr/local/bin/helm
+
+- name: Show cluster and tool versions
+  shell: |
+    k3s kubectl get nodes
+    helm version --short
+  register: k3s_summary
+  changed_when: false
+
+- name: Print K3s and Helm summary
+  debug:
+    var: k3s_summary.stdout_lines

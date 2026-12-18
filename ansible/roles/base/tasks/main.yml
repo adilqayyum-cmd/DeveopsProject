@@ -1,0 +1,55 @@
+---
+- name: Base packages, swap and timezone
+  apt:
+    update_cache: true
+    cache_valid_time: 3600
+    name:
+      - git
+      - curl
+      - ca-certificates
+      - jq
+      - unzip
+      - gnupg
+      - apt-transport-https
+      - software-properties-common
+      - python3
+    state: present
+
+- name: Check current timezone
+  command: timedatectl show --property=Timezone --value
+  register: current_timezone
+  changed_when: false
+  failed_when: false
+
+- name: Set timezone to UTC
+  command: timedatectl set-timezone UTC
+  when: current_timezone.stdout | default('') != 'UTC'
+
+- name: Check whether swap file exists
+  stat:
+    path: /swapfile
+  register: swap_file
+
+- name: Create 2 GB swap file
+  command: fallocate -l 2G /swapfile
+  when: not swap_file.stat.exists
+
+- name: Set swap file permissions
+  file:
+    path: /swapfile
+    mode: "0600"
+  when: not swap_file.stat.exists
+
+- name: Format swap file
+  command: mkswap /swapfile
+  when: not swap_file.stat.exists
+
+- name: Enable swap
+  command: swapon /swapfile
+  when: not swap_file.stat.exists
+
+- name: Persist swap in fstab
+  lineinfile:
+    path: /etc/fstab
+    line: "/swapfile none swap sw 0 0"
+    state: present

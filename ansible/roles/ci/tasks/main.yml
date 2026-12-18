@@ -1,0 +1,99 @@
+---
+- name: Create Jenkins stack directory
+  file:
+    path: /opt/stockflow/jenkins/casc
+    state: directory
+    mode: "0755"
+
+- name: Copy Jenkins stack files
+  copy:
+    src: "{{ playbook_dir }}/../jenkins/{{ item }}"
+    dest: "/opt/stockflow/jenkins/{{ item }}"
+    mode: "0644"
+  loop:
+    - Dockerfile
+    - plugins.txt
+    - docker-compose.yml
+    - casc/casc.yaml
+
+- name: Write Jenkins environment file
+  template:
+    src: env.j2
+    dest: /opt/stockflow/jenkins/.env
+    mode: "0600"
+
+- name: Check whether Jenkins image is already built
+  command: docker image inspect stockflow-jenkins:local
+  register: jenkins_image
+  failed_when: false
+  changed_when: false
+
+- name: Build Jenkins image
+  command: docker compose build jenkins
+  args:
+    chdir: /opt/stockflow/jenkins
+  when: jenkins_image.rc != 0
+
+- name: Start Jenkins and SonarQube containers
+  command: docker compose up -d
+  args:
+    chdir: /opt/stockflow/jenkins
+  changed_when: false
+
+- name: Wait for Jenkins port 8080
+  wait_for:
+    host: 127.0.0.1
+    port: 8080
+    timeout: 300
+    delay: 5
+
+- name: Wait for SonarQube port 9000
+  wait_for:
+    host: 127.0.0.1
+    port: 9000
+    timeout: 300
+    delay: 5
+
+- name: Wait for SonarQube API to be UP
+  uri:
+    url: http://127.0.0.1:9000/api/system/status
+    return_content: true
+  register: sonar_status
+  until: sonar_status.status == 200 and sonar_status.json.status == 'UP'
+  retries: 60
+  delay: 5
+
+- name: Check whether SonarQube still uses the default admin password
+  uri:
+    url: http://127.0.0.1:9000/api/users/current
+    url_username: admin
+    url_password: admin
+    force_basic_auth: true
+    status_code: [200, 401]
+  register: sonar_default_login
+
+- name: Change SonarQube admin password
+  uri:
+    url: "http://127.0.0.1:9000/api/users/change_password"
+    method: POST
+    url_username: admin
+    url_password: admin
+    force_basic_auth: true
+    body_format: form-urlencoded
+    body:
+      login: admin
+      previousPassword: admin
+      password: "{{ sonar_admin_password }}"
+    status_code: 204
+  when: sonar_admin_password is defined and sonar_default_login.status == 200
+
+- name: Show running containers
+  command: docker compose ps
+  args:
+    chdir: /opt/stockflow/jenkins
+  register: compose_ps
+  changed_when: false
+
+- name: Print container status
+  debug:
+    var: compose_ps.stdout_lines

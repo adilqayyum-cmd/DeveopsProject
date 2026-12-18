@@ -1,0 +1,13 @@
+---
+- name: Configure the StockFlow AWS server
+  hosts: stockflow
+  become: true
+  roles:
+    - role: base
+      tags: [base]
+    - role: docker
+      tags: [docker]
+    - role: k3s
+      tags: [k3s]
+    - role: ci
+      tags: [ci]

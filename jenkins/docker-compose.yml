@@ -20,8 +20,8 @@ services:
     # Docker CLI works. On EC2, Ansible adds the jenkins user to the docker group instead.
     user: root
     ports:
-      - "127.0.0.1:8080:8080"
-      - "127.0.0.1:50000:50000"
+      - "${JENKINS_BIND_ADDRESS:-127.0.0.1}:8080:8080"
+      - "${JENKINS_BIND_ADDRESS:-127.0.0.1}:50000:50000"
     environment:
       # ALLOW_LOCAL_CHECKOUT lets you point a job at a local bare repo (file:///...) during testing.
       JAVA_OPTS: "-Djenkins.install.runSetupWizard=false -Dhudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT=true"
@@ -43,7 +43,7 @@ services:
     image: sonarqube:lts-community
     restart: unless-stopped
     ports:
-      - "127.0.0.1:9000:9000"
+      - "${SONAR_BIND_ADDRESS:-127.0.0.1}:9000:9000"
     environment:
       SONAR_JDBC_URL: jdbc:postgresql://sonar-db:5432/sonar
       SONAR_JDBC_USERNAME: sonar
