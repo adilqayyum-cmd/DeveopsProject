@@ -26,7 +26,7 @@ pipeline {
         booleanParam(name: 'RUN_SONAR', defaultValue: true, description: 'Run SonarQube analysis and enforce the quality gate')
         booleanParam(name: 'RUN_TRIVY', defaultValue: true, description: 'Scan the built images with Trivy')
         booleanParam(name: 'PUSH_IMAGES', defaultValue: false, description: 'Push images to the registry (requires dockerhub-credentials)')
-        booleanParam(name: 'DEPLOY_TO_K8S', defaultValue: false, description: 'Deploy with Helm (requires kubeconfig credential and helm/stockflow chart)')
+        booleanParam(name: 'DEPLOY_TO_K8S', defaultValue: true, description: 'Deploy with Helm to K3s (requires kubeconfig credential and helm/stockflow chart)')
     }
 
     environment {
@@ -187,6 +187,10 @@ pipeline {
                 withCredentials([file(credentialsId: 'kubeconfig', variable: 'KUBECONFIG')]) {
                     sh '''
                         set -e
+                        # K3s uses its own containerd, so import the freshly built images
+                        # (the Jenkins container mounts /usr/local/bin/k3s and the containerd socket).
+                        docker save "$BACKEND_IMAGE:$IMAGE_TAG" | k3s ctr images import -
+                        docker save "$FRONTEND_IMAGE:$IMAGE_TAG" | k3s ctr images import -
                         helm upgrade --install stockflow ./helm/stockflow \
                             --namespace stockflow --create-namespace \
                             --set backend.image.repository="$BACKEND_IMAGE" \

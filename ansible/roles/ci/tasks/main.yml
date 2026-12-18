@@ -22,6 +22,12 @@
     dest: /opt/stockflow/jenkins/.env
     mode: "0600"
 
+- name: Write EC2 Compose override for K3s image import
+  template:
+    src: docker-compose.override.yml.j2
+    dest: /opt/stockflow/jenkins/docker-compose.override.yml
+    mode: "0644"
+
 - name: Check whether Jenkins image is already built
   command: docker image inspect stockflow-jenkins:local
   register: jenkins_image

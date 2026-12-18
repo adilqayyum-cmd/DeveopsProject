@@ -1,0 +1,7 @@
+# EC2-only Compose override: let the Jenkins container import built images into
+# the host K3s containerd (k3s binary + containerd socket mounted read-only).
+services:
+  jenkins:
+    volumes:
+      - /usr/local/bin/k3s:/usr/local/bin/k3s:ro
+      - /run/k3s/containerd/containerd.sock:/run/k3s/containerd/containerd.sock
