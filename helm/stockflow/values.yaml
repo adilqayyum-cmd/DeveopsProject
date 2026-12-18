@@ -1,0 +1,83 @@
+# Default values for the StockFlow chart.
+
+nameOverride: ""
+fullnameOverride: ""
+
+backend:
+  replicaCount: 1
+  image:
+    repository: stockflow-backend
+    tag: latest
+    pullPolicy: IfNotPresent
+  service:
+    port: 8000
+  env:
+    environment: production
+    accessTokenExpireMinutes: 480
+    corsOrigins: "http://localhost:3000"
+  admin:
+    username: admin
+    email: admin@example.com
+  seedDemoData: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+frontend:
+  replicaCount: 1
+  image:
+    repository: stockflow-frontend
+    tag: latest
+    pullPolicy: IfNotPresent
+  service:
+    port: 8080
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+
+postgres:
+  image:
+    repository: postgres
+    tag: 16-alpine
+    pullPolicy: IfNotPresent
+  database: warehouse
+  username: warehouse
+  storage:
+    size: 5Gi
+    storageClassName: "" # empty = cluster default (local-path in K3s)
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+secrets:
+  # Leave empty to auto-generate random values on first install. Existing values
+  # in the cluster Secret are preserved on `helm upgrade`. Use alphanumeric
+  # characters only for postgresPassword (it is embedded in DATABASE_URL).
+  postgresPassword: ""
+  jwtSecret: ""
+  adminPassword: ""
+
+ingress:
+  enabled: true
+  className: traefik
+  host: "" # empty = match any host (http://<node-ip>/)
+  annotations: {}
+  tls: []
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 4
+  targetCPUUtilizationPercentage: 70

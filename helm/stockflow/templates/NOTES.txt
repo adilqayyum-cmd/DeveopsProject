@@ -1,0 +1,18 @@
+StockFlow has been deployed in namespace {{ .Release.Namespace }}.
+
+Services:
+  frontend  ClusterIP  frontend:{{ .Values.frontend.service.port }}
+  backend   ClusterIP  backend:{{ .Values.backend.service.port }}
+  db        ClusterIP  db:5432
+
+{{- if .Values.ingress.enabled }}
+Ingress:
+  http://{{ .Values.ingress.host | default "<node-ip>" }}/
+{{- end }}
+
+Login credentials (auto-generated on first install):
+  kubectl -n {{ .Release.Namespace }} get secret {{ include "stockflow.secretName" . }} \
+    -o jsonpath='{.data.admin-password}' | base64 -d
+
+Check pods:
+  kubectl -n {{ .Release.Namespace }} get pods
