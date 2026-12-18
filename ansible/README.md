@@ -13,6 +13,7 @@ Ansible configures the Ubuntu EC2 instance created by Terraform (`terraform/`). 
 | `roles/docker` | Docker Engine + Compose plugin from Docker's apt repository |
 | `roles/k3s` | K3s single-node server, kubeconfig for `ubuntu`, Helm 3.16.3 |
 | `roles/ci` | Copies `jenkins/` stack to `/opt/stockflow/jenkins`, writes `.env`, builds and starts Jenkins + SonarQube |
+| `roles/monitoring` | Installs Prometheus + Alertmanager + node-exporter + kube-state-metrics and Grafana on K3s, provisions the StockFlow dashboard |
 | `Dockerfile` + `entrypoint.sh` | Ansible controller image (Ansible does not run natively on Windows) |
 | `run.sh` / `run.ps1` | Wrapper that builds the image and runs `ansible-playbook` |
 
@@ -26,6 +27,7 @@ Ansible configures the Ubuntu EC2 instance created by Terraform (`terraform/`). 
 ```yaml
 jenkins_admin_password: "YourStrongPassword123!"
 sonar_admin_password: "YourOtherStrongPassword123!"
+grafana_admin_password: "YourGrafanaStrongPassword123!"
 # optional: docker_registry: "docker.io/your-dockerhub-username"
 ```
 
@@ -58,6 +60,8 @@ The wrapper builds the local image `stockflow-ansible:local` on first use and mo
 |---|---|---|
 | Jenkins (EC2) | `http://<public_ip>:8080` | `admin` / `jenkins_admin_password` from `.tools/ansible-vars.yml` |
 | SonarQube (EC2) | `http://<public_ip>:9000` | `admin` / `sonar_admin_password` (default password is rotated automatically) |
+| Grafana (K3s) | `http://grafana.<public_ip>.nip.io` | `admin` / `grafana_admin_password` |
+| StockFlow (K3s) | `http://<public_ip>/` | `admin` / from Kubernetes secret `stockflow-secrets` |
 
 On the server (via `ssh -i .tools/stockflow-aws-key.pem ubuntu@<public_ip>`):
 

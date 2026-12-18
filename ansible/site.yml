@@ -11,3 +11,5 @@
       tags: [k3s]
     - role: ci
       tags: [ci]
+    - role: monitoring
+      tags: [monitoring]

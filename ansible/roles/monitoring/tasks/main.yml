@@ -1,0 +1,80 @@
+---
+- name: Create monitoring directories
+  file:
+    path: "/home/ubuntu/stockflow/monitoring/{{ item }}"
+    state: directory
+    owner: ubuntu
+    group: ubuntu
+    mode: "0755"
+  loop:
+    - ""
+    - dashboards
+
+- name: Copy monitoring values and dashboard files
+  copy:
+    src: "{{ playbook_dir }}/../monitoring/{{ item }}"
+    dest: "/home/ubuntu/stockflow/monitoring/{{ item }}"
+    owner: ubuntu
+    group: ubuntu
+    mode: "0644"
+  loop:
+    - prometheus-values.yaml
+    - grafana-values.yaml
+    - dashboards/stockflow-overview.json
+
+- name: Add prometheus-community Helm repository
+  command: helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+  changed_when: false
+  failed_when: false
+
+- name: Add grafana Helm repository
+  command: helm repo add grafana https://grafana.github.io/helm-charts
+  changed_when: false
+  failed_when: false
+
+- name: Update Helm repositories
+  command: helm repo update
+  changed_when: false
+
+- name: Install or upgrade Prometheus
+  command: >-
+    helm upgrade --install prometheus prometheus-community/prometheus
+    --namespace monitoring --create-namespace
+    -f /home/ubuntu/stockflow/monitoring/prometheus-values.yaml
+    --wait --timeout 8m
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+
+- name: Install or upgrade Grafana
+  command: >-
+    helm upgrade --install grafana grafana/grafana
+    --namespace monitoring
+    -f /home/ubuntu/stockflow/monitoring/grafana-values.yaml
+    --set adminPassword={{ grafana_admin_password }}
+    --wait --timeout 8m
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+
+- name: Create or update Grafana dashboard ConfigMap
+  shell: |
+    set -e
+    kubectl -n monitoring create configmap stockflow-dashboard \
+      --from-file=stockflow-overview.json=/home/ubuntu/stockflow/monitoring/dashboards/stockflow-overview.json \
+      --dry-run=client -o yaml \
+      | kubectl label --local -f - grafana_dashboard=1 -o yaml \
+      | kubectl apply -f -
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+
+- name: Show monitoring pods and services
+  shell: |
+    kubectl -n monitoring get pods
+    kubectl -n monitoring get svc,ingress
+  register: monitoring_summary
+  changed_when: false
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+
+- name: Print monitoring summary
+  debug:
+    var: monitoring_summary.stdout_lines
