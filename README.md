@@ -151,7 +151,7 @@ cd "C:\Users\dell\Desktop\Deveops project\jenkins"
 docker compose up -d --build
 ```
 
-- Jenkins: http://localhost:8080 (`admin` / `StockFlowJenkins123!` by default — override with `JENKINS_ADMIN_PASSWORD`)
+- Jenkins: http://localhost:8080 (`admin` / password from `jenkins/.env` — copy `jenkins/.env.example` and set `JENKINS_ADMIN_PASSWORD` before the first start)
 - SonarQube: http://localhost:9000 (`admin` / `admin` on first start)
 - Job: Pipeline from SCM, repository URL of your GitHub repo, branch `*/main`, script path `Jenkinsfile`
 

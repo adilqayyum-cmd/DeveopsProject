@@ -11,6 +11,8 @@ This folder contains the Jenkins controller image, plugin list, local Jenkins + 
 | `plugins.txt` | Jenkins plugins installed at image build time |
 | `casc/casc.yaml` | Jenkins Configuration as Code: creates the admin user and global env vars |
 | `docker-compose.yml` | Local Jenkins + SonarQube + SonarQube PostgreSQL stack (ports bound to `127.0.0.1`) |
+| `webhook-proxy.py` | Signed-only reverse proxy: forwards just `POST /github-webhook/` to Jenkins, rejects everything else |
+| `.env.example` | Template for `jenkins/.env` (admin password) |
 
 ## Pipeline stages
 
@@ -29,10 +31,12 @@ Parameters default to safe values for local runs: push and Kubernetes deploy are
 
 ## 1. Start Jenkins and SonarQube locally
 
-Prerequisite: Docker Desktop is running.
+Prerequisite: Docker Desktop is running. Create `jenkins/.env` from the template and set a strong admin password first (it is required and gitignored):
 
 ```powershell
 cd "C:\Users\dell\Desktop\Deveops project\jenkins"
+Copy-Item .env.example .env
+# edit .env and set JENKINS_ADMIN_PASSWORD (and optionally DOCKER_REGISTRY)
 docker compose up -d --build
 docker compose ps
 ```
@@ -41,16 +45,10 @@ Expected containers: `jenkins`, `sonarqube`, `sonar-db`.
 
 | Service | URL | Login |
 |---|---|---|
-| Jenkins | http://localhost:8080 | `admin` / `StockFlowJenkins123!` |
+| Jenkins | http://localhost:8080 | `admin` / `JENKINS_ADMIN_PASSWORD` from `jenkins/.env` |
 | SonarQube | http://localhost:9000 | `admin` / `admin` on first start |
 
-Override the local Jenkins password and registry namespace before starting if you want different values:
-
-```powershell
-$env:JENKINS_ADMIN_PASSWORD = "YourStrongPassword123!"
-$env:DOCKER_REGISTRY = "docker.io/your-dockerhub-username"
-docker compose up -d
-```
+`DOCKER_REGISTRY` can also be set in `jenkins/.env` (for example `docker.io/your-dockerhub-username`).
 
 ## 2. Configure SonarQube
 
@@ -84,23 +82,54 @@ For GHCR, set `DOCKER_REGISTRY` to `ghcr.io/<owner>` and use a GitHub personal a
 3. **Pipeline**:
    - Definition: **Pipeline script from SCM**
    - SCM: **Git**
-   - Repository URL: `https://github.com/<your-user>/<your-repo>.git`
-   - Credentials: your GitHub credentials if the repository is private
+   - Repository URL: `https://github.com/adilqayyum-cmd/DeveopsProject.git`
+   - Credentials: none for this public repository (add GitHub credentials only if you make it private)
    - Branch: `*/main`
    - Script Path: `Jenkinsfile`
 4. Save, then click **Build Now** for the first run.
 
 ## 5. GitHub webhook
 
-1. Push the repository to GitHub.
-2. GitHub repository → **Settings → Webhooks → Add webhook**:
-   - Payload URL: `http://<jenkins-public-host>:8080/github-webhook/`
-   - Content type: `application/json`
-   - Events: **Just the push event** (add pull requests separately if needed)
-3. Make sure Jenkins is reachable from GitHub. On a local laptop this usually needs a tunnel (for example `ngrok http 8080`); in AWS, Ansible configures Nginx HTTPS in front of Jenkins.
-4. Verify: **Manage Jenkins → System → GitHub → Advanced → Re-register hooks** is optional; a quick push should start a build automatically.
+The job `stockflow-ci` already has **GitHub hook trigger for GITScm polling** enabled and points at `https://github.com/adilqayyum-cmd/DeveopsProject.git`. Pushes to `main` start a build automatically once a webhook delivers to Jenkins.
 
-The webhook endpoint is `/github-webhook/` (note the trailing slash). Jenkins verifies the payload using the GitHub plugin, not a shared secret in this setup.
+GitHub can only reach a public URL, and Jenkins itself must stay private. The local demo therefore exposes **only** `POST /github-webhook/` through `webhook-proxy.py`, which verifies GitHub's `X-Hub-Signature-256` HMAC before forwarding to Jenkins; every other path returns 404.
+
+1. Generate a webhook secret and save it to a gitignored file:
+
+   ```powershell
+   cd "C:\Users\dell\Desktop\Deveops project"
+   New-Item -ItemType Directory -Force .tools | Out-Null
+   -join ((48..57) + (97..102) | Get-Random -Count 64 | ForEach-Object { [char]$_ }) | Set-Content -NoNewline .tools\webhook_secret.txt
+   ```
+
+2. Start the proxy (listens on `127.0.0.1:8081`):
+
+   ```powershell
+   python jenkins\webhook-proxy.py --port 8081 --secret-file .tools\webhook_secret.txt
+   ```
+
+3. In a second terminal, expose the proxy with a tunnel and note the `https://...` URL it prints:
+
+   ```powershell
+   # Option A — cloudflared quick tunnel
+   .tools\cloudflared.exe tunnel --url http://localhost:8081
+   # Option B — pinggy over SSH
+   ssh -p 443 -R0:localhost:8081 a.pinggy.io
+   ```
+
+   Free tunnel URLs are temporary: they change every time the tunnel restarts, so the webhook must be updated when that happens. In AWS the webhook points at the permanent Nginx HTTPS address instead and no tunnel or proxy is needed.
+
+4. Create the webhook (GitHub UI: **Settings → Webhooks → Add webhook**, or API):
+
+   - Payload URL: `https://<tunnel-host>/github-webhook/` (trailing slash required)
+   - Content type: `application/json`
+   - Secret: contents of `.tools/webhook_secret.txt`
+   - Events: **Just the push event**
+   - Active: enabled
+
+5. Verify: GitHub sends a `ping` immediately — it should show a `200` delivery, `webhook-proxy.py` logs `FORWARDED event=ping ... status=200`, and the next push to `main` starts a build automatically. Unsigned or wrongly signed requests are rejected with `403`; paths other than `/github-webhook/` return `404`.
+
+The webhook created for this project (id `726752037`) is configured this way. The proxy checks the shared secret, so Jenkins itself does not need extra webhook configuration.
 
 ## 6. Enable push and deploy
 
@@ -140,6 +169,8 @@ docker compose exec jenkins sh -c "docker --version && node --version && python3
 | `sonar-scanner` fails with `Not authorized` | Regenerate the SonarQube token and update the `sonarqube-token` Jenkins credential. |
 | Pipeline fails with `SonarQube quality gate failed with status: ERROR` | Open the SonarQube project to see which condition failed, fix the issue, and rebuild. This is the intended quality-gate behaviour. |
 | Pipeline fails with `UNKNOWN` or empty gate status | The token is wrong or SonarQube is still starting. Check `docker compose logs sonarqube` and the credential value. |
-| GitHub webhook does not trigger a build | Jenkins is not reachable from GitHub, the job is missing the GitHub hook trigger, or the webhook URL lacks the trailing slash. |
+| GitHub webhook does not trigger a build | Jenkins is not reachable from GitHub, the job is missing the GitHub hook trigger, the webhook URL lacks the trailing slash, or the tunnel URL changed. Check the latest delivery under **Settings → Webhooks → Recent Deliveries** and the `webhook-proxy.py` log. |
+| Webhook proxy returns `403` | The webhook secret on GitHub does not match `.tools/webhook_secret.txt`. |
+| Webhook proxy returns `404` | The request path is not `/github-webhook/`. Only that path is exposed. |
 | `docker build` fails with `docker-credential-desktop not found` | Use the Jenkins container's Docker CLI (it has no desktop credential helper); do not run the pipeline on the Windows host. |
 | Trivy reports vulnerabilities | Review `reports/trivy-*.txt` archived by the build. Set `TRIVY_EXIT_CODE=1` in the job environment to make HIGH/CRITICAL findings fail the pipeline. |
