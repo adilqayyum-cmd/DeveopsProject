@@ -12,6 +12,7 @@ This folder contains the Jenkins controller image, plugin list, local Jenkins + 
 | `casc/casc.yaml` | Jenkins Configuration as Code: creates the admin user and global env vars |
 | `docker-compose.yml` | Local Jenkins + SonarQube + SonarQube PostgreSQL stack (ports bound to `127.0.0.1`) |
 | `webhook-proxy.py` | Signed-only reverse proxy: forwards just `POST /github-webhook/` to Jenkins, rejects everything else |
+| `webhook-tunnel.py` | Starts proxy + tunnel, updates the GitHub webhook URL on start and after every tunnel restart |
 | `.env.example` | Template for `jenkins/.env` (admin password) |
 
 ## Pipeline stages
@@ -93,6 +94,24 @@ For GHCR, set `DOCKER_REGISTRY` to `ghcr.io/<owner>` and use a GitHub personal a
 The job `stockflow-ci` already has **GitHub hook trigger for GITScm polling** enabled and points at `https://github.com/adilqayyum-cmd/DeveopsProject.git`. Pushes to `main` start a build automatically once a webhook delivers to Jenkins.
 
 GitHub can only reach a public URL, and Jenkins itself must stay private. The local demo therefore exposes **only** `POST /github-webhook/` through `webhook-proxy.py`, which verifies GitHub's `X-Hub-Signature-256` HMAC before forwarding to Jenkins; every other path returns 404.
+
+### Automatic mode (recommended)
+
+`webhook-tunnel.py` keeps everything in sync: it starts the proxy if needed, starts the tunnel, updates the GitHub webhook payload URL, sends a test delivery, and repeats the update every time the tunnel exits or gets a new URL.
+
+```powershell
+cd "C:\Users\dell\Desktop\Deveops project"
+python jenkins\webhook-tunnel.py
+```
+
+- Default tunnel is pinggy over SSH; use `--tunnel cloudflared` for cloudflared (expects `.tools/cloudflared.exe`).
+- The hook is auto-detected as the existing `*/github-webhook/` hook; override with `--hook-id <id>` or `--repo owner/repo`.
+- The GitHub token comes from `GITHUB_TOKEN` or `git credential fill` (Git Credential Manager).
+- The webhook secret is read from `.tools\webhook_secret.txt` (override with `--secret-file`).
+- Leave the terminal open. `Ctrl+C` stops the tunnel and any proxy the script started.
+- A quick tunnel URL is still temporary — the script just handles the change for you. On AWS the webhook points at the permanent Nginx HTTPS address and no tunnel or proxy is needed.
+
+### Manual mode
 
 1. Generate a webhook secret and save it to a gitignored file:
 
